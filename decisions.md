@@ -45,6 +45,10 @@ needs.
   2026-11-09 showed the risk of the live DB on FSx: while `/fsx` failed
   to mount, Docker hung and the instance had to be rebooted from AWS.
   Wider rules for FSx and backups are in #24.
+- **2026-12-11 (Dorota, Tek):** the nightly backups go straight to S3
+  (`enable_data_bucket`; the bucket no longer depends on FSx), not through
+  FSx. Whether FSx stays at all is open (it was Satra's suggestion; to be
+  checked with him).
 
 ---
 

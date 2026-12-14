@@ -108,13 +108,17 @@ REPOS = [
 
 BUILD_UI = str(host.data.get("build_ui", True)).lower() not in ("false", "0", "no")
 
-# FSx for Lustre, when tofu provisions it (enable_fsx = true). It holds
-# the nightly graph backups, which its S3 link copies to S3.
+# FSx for Lustre, when tofu provisions it (enable_fsx = true). Mounted at
+# /fsx; no longer used for backups (they go straight to S3, below).
 FSX_DNS_NAME = host.data.get("fsx_dns_name")
 FSX_MOUNT_NAME = host.data.get("fsx_mount_name")
 FSX_MOUNT_POINT = "/fsx"
-BACKUP_DIR = f"{FSX_MOUNT_POINT}/backups"
-BACKUP_KEEP = 7
+
+# The S3 bucket for the nightly graph backups (enable_data_bucket or
+# enable_fsx in tofu). How long backups are kept is an S3 lifecycle rule
+# (backup_retention_days in tofu), not this script.
+DATA_BUCKET = host.data.get("data_bucket_name")
+BACKUP_PREFIX = "backups"
 
 # Oxigraph's live data stays on the server's own disk, as in production.
 # On FSx, a mount that failed at boot left Oxigraph without its data and
@@ -253,8 +257,8 @@ files.line(
 )
 
 apt.packages(
-    name="Install Docker, Compose and git",
-    packages=["docker.io", "docker-compose-v2", "git"],
+    name="Install Docker, Compose, git and the AWS CLI",
+    packages=["docker.io", "docker-compose-v2", "git", "awscli"],
     update=True,
     cache_time=3600,
     _sudo=True,
@@ -360,7 +364,6 @@ if FSX_DNS_NAME:
         commands=[
             f"mountpoint -q {FSX_MOUNT_POINT} || mount {FSX_MOUNT_POINT}",
             f"mountpoint -q {FSX_MOUNT_POINT}",
-            f"mkdir -p {BACKUP_DIR}",
         ],
         _sudo=True,
     )
@@ -498,36 +501,24 @@ if FSX_DNS_NAME:
 # ---- Nightly graph backup ---------------------------------------------------
 # A full export of the store (GET /store as gzipped N-Quads, the same
 # export copy-old-graph.sh uses), which Oxigraph serves from a consistent
-# snapshot without stopping. It's written to a local temp file first, so a
-# failed export never lands on FSx. The move to FSx is a copy across file
-# systems, which the S3 link may see partway; its final export is the
-# finished file. The newest BACKUP_KEEP stay on FSx; S3 keeps the copies
-# the link made (it doesn't export deletes).
+# snapshot without stopping. It's written to a local temp file first and
+# uploaded to S3 only once complete, so a failed export never replaces a
+# good backup. The instance's IAM role may write and read backups/ only.
 
 BACKUP_SCRIPT = f"""#!/usr/bin/env bash
-# Nightly export of the sandbox's graph store. Written by pyinfra/deploy.py.
+# Nightly export of the sandbox's graph store to S3. Written by pyinfra/deploy.py.
 set -euo pipefail
-dir={BACKUP_DIR}
-# Touch /fsx first so the automount fires, then check FSx itself is there:
-# an automount point counts as a mountpoint even when the mount failed.
-ls {FSX_MOUNT_POINT} >/dev/null 2>&1 || true
-if ! findmnt -n -t lustre {FSX_MOUNT_POINT} >/dev/null; then
-  echo "$(date -Is) FSx is not mounted at {FSX_MOUNT_POINT}; no backup written" >&2
-  exit 1
-fi
-mkdir -p "$dir"
-name="graph-$(date -u +%Y-%m-%d).nq.gz"
+export AWS_DEFAULT_REGION={AWS_REGION}
+dest="s3://{DATA_BUCKET}/{BACKUP_PREFIX}/graph-$(date -u +%Y-%m-%d).nq.gz"
 tmp="$(mktemp /var/tmp/graph-backup.XXXXXX)"
 trap 'rm -f "$tmp"' EXIT
 docker run --rm --network brainkb-sandbox-network curlimages/curl:8.10.1 -sSf \\
   -H 'Accept: application/n-quads' http://brainkb-oxigraph-sandbox:7878/store | gzip -1 > "$tmp"
-chmod 644 "$tmp"
-mv "$tmp" "$dir/$name"
-echo "$(date -Is) wrote $dir/$name ($(du -h "$dir/$name" | cut -f1))"
-ls -1t "$dir"/graph-*.nq.gz | tail -n +{BACKUP_KEEP + 1} | xargs -r rm -f --
+aws s3 cp --only-show-errors "$tmp" "$dest"
+echo "$(date -Is) wrote $dest ($(stat -c %s "$tmp") bytes)"
 """
 
-if FSX_DNS_NAME:
+if DATA_BUCKET:
     files.put(
         name="Install the nightly graph backup script",
         src=io.StringIO(BACKUP_SCRIPT),

@@ -89,3 +89,7 @@ dns_allow_overwrite = false
 # at /fsx and writes nightly graph backups to /fsx/backups (the live
 # Oxigraph data stays on the instance's disk).
 enable_fsx = true
+
+# The S3 bucket for nightly graph backups, independent of FSx (2026-12-11:
+# backups go straight to S3). FSx stays on until its future is decided.
+enable_data_bucket = true

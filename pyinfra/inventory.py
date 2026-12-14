@@ -38,6 +38,8 @@ _public_hostname = _outputs["app_hostnames"]["value"][0]  # test.brainkb.org
 # Both null when the sandbox runs without FSx (enable_fsx = false).
 _fsx_dns_name = _outputs["pyinfra"]["value"]["fsx_dns_name"]
 _fsx_mount_name = _outputs["pyinfra"]["value"]["fsx_mount_name"]
+# The S3 bucket for nightly graph backups; null when it isn't enabled.
+_data_bucket_name = _outputs["pyinfra"]["value"].get("data_bucket_name")
 
 _ssh_key = os.path.expanduser(os.environ.get("BRAINKB_SSH_KEY", "~/.ssh/id_ed25519"))
 # The ProxyCommand script inherits this to find the matching .pub.
@@ -63,6 +65,7 @@ sandbox = [
             "public_hostname": _public_hostname,
             "fsx_dns_name": _fsx_dns_name,
             "fsx_mount_name": _fsx_mount_name,
+            "data_bucket_name": _data_bucket_name,
         },
     )
 ]

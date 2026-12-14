@@ -5,10 +5,13 @@
 
 locals {
   data_bucket = var.data_bucket_name != null ? var.data_bucket_name : "sensein-${local.name}-data"
+
+  # The bucket holds the nightly graph backups, with or without FSx.
+  data_bucket_enabled = var.enable_data_bucket || var.enable_fsx
 }
 
 resource "aws_s3_bucket" "data" {
-  count = var.enable_fsx ? 1 : 0
+  count = local.data_bucket_enabled ? 1 : 0
 
   bucket = local.data_bucket
 
@@ -23,7 +26,7 @@ resource "aws_s3_bucket" "data" {
 }
 
 resource "aws_s3_bucket_versioning" "data" {
-  count = var.enable_fsx ? 1 : 0
+  count = local.data_bucket_enabled ? 1 : 0
 
   bucket = aws_s3_bucket.data[0].id
   versioning_configuration {
@@ -37,7 +40,7 @@ resource "aws_s3_bucket_versioning" "data" {
 # var.data_bucket_noncurrent_version_days, and cleans up uploads that
 # never finished.
 resource "aws_s3_bucket_lifecycle_configuration" "data" {
-  count = var.enable_fsx ? 1 : 0
+  count = local.data_bucket_enabled ? 1 : 0
 
   bucket = aws_s3_bucket.data[0].id
 
@@ -56,12 +59,27 @@ resource "aws_s3_bucket_lifecycle_configuration" "data" {
     }
   }
 
+  # Nightly graph backups (pyinfra/deploy.py) are kept this long; after
+  # that S3 deletes them, and the version rule above removes the rest.
+  rule {
+    id     = "expire-backups"
+    status = "Enabled"
+
+    filter {
+      prefix = "backups/"
+    }
+
+    expiration {
+      days = var.backup_retention_days
+    }
+  }
+
   # The rule applies to versions, so versioning has to be on first.
   depends_on = [aws_s3_bucket_versioning.data]
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "data" {
-  count = var.enable_fsx ? 1 : 0
+  count = local.data_bucket_enabled ? 1 : 0
 
   bucket = aws_s3_bucket.data[0].id
   rule {
@@ -72,7 +90,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "data" {
 }
 
 resource "aws_s3_bucket_public_access_block" "data" {
-  count = var.enable_fsx ? 1 : 0
+  count = local.data_bucket_enabled ? 1 : 0
 
   bucket = aws_s3_bucket.data[0].id
 
