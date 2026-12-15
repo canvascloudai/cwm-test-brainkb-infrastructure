@@ -179,6 +179,9 @@ is gone hangs whatever touches it (Docker, on 2026-11-09). So:
 1. deploy (this removes the mount from the server),
 2. then `tofu apply` with `enable_fsx = false`, which deletes the file
    system. The S3 bucket and everything in it stay.
+3. then deploy again. The deploy reads the backup bucket from tofu's
+   outputs, which only update on apply, so the first deploy skips the
+   S3 backup script and leaves the old FSx one in place.
 
 `copy-old-graph.sh` (below) reads its files through `/fsx`, so it no
 longer works as it is. It was a one-time copy (#20); the new setup starts
