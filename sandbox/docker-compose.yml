@@ -90,7 +90,13 @@ services:
       retries: 3
       start_period: 60s
 
+  # Oxigraph and its nginx run here only with the local-graph profile
+  # (COMPOSE_PROFILES in .env, set by the deploy). With a graph server
+  # (enable_graph_server in tofu) they run there instead, from
+  # graph/docker-compose.yml, and docker-compose.graph-server.yml points
+  # the backend at it.
   oxigraph:
+    profiles: ["local-graph"]
     # Pinned: query plans and the store format change between versions, so
     # upgrade on purpose (and re-time the stored queries), not on a pull.
     image: ghcr.io/oxigraph/oxigraph:${OXIGRAPH_VERSION:-0.5.13}
@@ -110,6 +116,7 @@ services:
     restart: unless-stopped
 
   oxigraph-nginx:
+    profiles: ["local-graph"]
     image: nginx:1.21.4
     container_name: brainkb-oxigraph-nginx-sandbox
     env_file:

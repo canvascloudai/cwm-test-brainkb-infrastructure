@@ -68,6 +68,16 @@ output "data_bucket_name" {
   value       = local.data_bucket_enabled ? aws_s3_bucket.data[0].id : null
 }
 
+output "graph_instance_id" {
+  description = "EC2 instance ID of the graph server — null when enable_graph_server is false."
+  value       = var.enable_graph_server ? aws_instance.graph[0].id : null
+}
+
+output "graph_private_ip" {
+  description = "Private IP of the graph server, which the app server connects to — null when enable_graph_server is false."
+  value       = var.enable_graph_server ? aws_instance.graph[0].private_ip : null
+}
+
 # Structured output for the OpenTofu → PyInfra contract. The adapter
 # reads this block via `tofu output -json pyinfra`. fsx_* fields are
 # null when FSx isn't provisioned so the adapter can fall back to a
@@ -89,5 +99,13 @@ output "pyinfra" {
     fsx_mount_name = var.enable_fsx ? aws_fsx_lustre_file_system.data[0].mount_name : null
 
     data_bucket_name = local.data_bucket_enabled ? aws_s3_bucket.data[0].id : null
+
+    # The graph server (graph.tf), or null when there isn't one.
+    graph = var.enable_graph_server ? {
+      instance_id    = aws_instance.graph[0].id
+      private_ip     = aws_instance.graph[0].private_ip
+      port           = var.graph_port
+      data_volume_id = aws_ebs_volume.graph_data[0].id
+    } : null
   }
 }

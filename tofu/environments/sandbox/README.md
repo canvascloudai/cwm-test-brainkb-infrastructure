@@ -32,6 +32,21 @@ and its three public subnets in us-east-2 (see `discovery.md`).
   (auto-picks latest Canonical AMI), IMDSv2 required, 30 GB gp3
   encrypted root. Placed in `subnet-04b630da6d9b3674c` (us-east-2a).
 
+**Graph server** (`enable_graph_server = true`, since 2026-12-15;
+`tofu/modules/brainkb/graph.tf`)
+
+- `brainkb-sandbox-graph` EC2 instance — `t3.medium`, same AMI, subnet
+  and key as the app server, no public hostname. Runs Oxigraph and its
+  nginx (set up by `pyinfra/graph.py`).
+- `brainkb-sandbox-graph-data` EBS volume (30 GB gp3, encrypted,
+  `prevent_destroy = true`) for the graph store, attached as `/dev/sdf`.
+- `brainkb-sandbox-graph` security group — port 7878 (nginx, with a
+  login) from the app SG only.
+- `brainkb-sandbox-graph` IAM role + instance profile — SSM, and the
+  nightly backups (which move here from the app server's role).
+
+Rollout order and going back: `pyinfra/README.md`, "Graph server".
+
 **ALB + routing**
 
 - `brainkb-sandbox-alb` security group — public 80/443 in; egress to
@@ -80,8 +95,9 @@ the sandbox had its own FSx for Lustre, like production). The graph lives
 on the instance's own disk; `enable_data_bucket = true` keeps:
 
 - S3 bucket `sensein-brainkb-sandbox-data` (versioned, encrypted,
-  private, `prevent_destroy = true`), where `pyinfra/deploy.py` uploads
-  a nightly export of the graph store under `backups/`.
+  private, `prevent_destroy = true`), where the server holding the graph
+  (the graph server, or else the app server) uploads a nightly export of
+  the graph store under `backups/`.
 - Lifecycle rules: backups deleted after 30 days, old versions of any
   file after 30 days, unfinished uploads after 7.
 

@@ -69,3 +69,15 @@ variable "enable_fsx" {
   type        = bool
   default     = false
 }
+
+variable "enable_graph_server" {
+  description = "If true, the graph database runs on a server of its own — see the brainkb module's enable_graph_server. Set in sandbox.tfvars."
+  type        = bool
+  default     = false
+}
+
+variable "graph_instance_type" {
+  description = "EC2 instance type for the graph server."
+  type        = string
+  default     = "t3.medium"
+}

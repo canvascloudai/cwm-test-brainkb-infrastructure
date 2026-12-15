@@ -42,3 +42,13 @@ output "data_bucket_name" {
   description = "S3 data-bucket name (nightly graph backups) — null when the bucket isn't enabled."
   value       = module.brainkb.data_bucket_name
 }
+
+output "graph_instance_id" {
+  description = "Graph server's EC2 instance ID — null when enable_graph_server=false."
+  value       = module.brainkb.graph_instance_id
+}
+
+output "graph_private_ip" {
+  description = "Graph server's private IP — null when enable_graph_server=false."
+  value       = module.brainkb.graph_private_ip
+}

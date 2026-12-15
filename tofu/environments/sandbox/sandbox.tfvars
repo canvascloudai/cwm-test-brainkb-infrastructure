@@ -89,3 +89,11 @@ enable_fsx = false
 # The S3 bucket for nightly graph backups, independent of FSx (2026-12-11:
 # backups go straight to S3).
 enable_data_bucket = true
+
+# The graph database on a server of its own (decided 2026-12-15): Oxigraph
+# now, QLever on another server later, to compare them. 4 GB: Oxigraph has
+# a 3 GB memory limit, as it had on the app server. The graph is on its own
+# EBS volume, which tofu won't delete (prevent_destroy). Rollout order:
+# pyinfra/README.md, "Graph server".
+enable_graph_server = true
+graph_instance_type = "t3.medium"

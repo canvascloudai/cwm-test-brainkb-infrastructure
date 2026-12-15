@@ -193,3 +193,33 @@ variable "data_bucket_name" {
   type        = string
   default     = null
 }
+
+variable "enable_graph_server" {
+  description = "If true, run the graph database (Oxigraph and its nginx) on a server of its own (graph.tf), reachable only from the app server. The nightly backups then come from that server."
+  type        = bool
+  default     = false
+}
+
+variable "graph_instance_type" {
+  description = "EC2 instance type for the graph server."
+  type        = string
+  default     = "t3.medium"
+}
+
+variable "graph_root_volume_size_gb" {
+  description = "Root EBS volume of the graph server in GB (OS and Docker images; the graph has its own volume)."
+  type        = number
+  default     = 30
+}
+
+variable "graph_data_volume_size_gb" {
+  description = "EBS volume for the graph store in GB. Growing it is an in-place change; the filesystem then needs resize2fs on the host."
+  type        = number
+  default     = 30
+}
+
+variable "graph_port" {
+  description = "Port of Oxigraph's nginx on the graph server, open to the app server only."
+  type        = number
+  default     = 7878
+}

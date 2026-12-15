@@ -1,0 +1,68 @@
+# The sandbox's graph server (enable_graph_server in tofu): Oxigraph and the
+# nginx in front of it, nothing else. Started by pyinfra/graph.py, which
+# writes .env next to this file.
+#
+# Only nginx is published, on the server's port 7878, which the security
+# group opens to the app server alone. nginx asks for a login
+# (OXIGRAPH_USER/OXIGRAPH_PASSWORD, the backend's GRAPHDATABASE_USERNAME/
+# PASSWORD). Oxigraph itself has no login, so it's on the Docker network
+# only.
+#
+# Container names match the ones on the app server, so the backup and
+# count scripts (pyinfra/deploy_common.py) work on both.
+
+services:
+  oxigraph:
+    # Pinned: query plans and the store format change between versions, so
+    # upgrade on purpose (and re-time the stored queries), not on a pull.
+    image: ghcr.io/oxigraph/oxigraph:${OXIGRAPH_VERSION:-0.5.13}
+    container_name: brainkb-oxigraph-sandbox
+    volumes:
+      # The graph server's data volume (its own EBS volume, graph.tf).
+      - ${OXIGRAPH_DATA_PATH:?OXIGRAPH_DATA_PATH must be set in .env}:/data
+      - oxigraph_tmp:/tmp
+    environment:
+      - TMPDIR=/tmp
+    command: ["serve", "--location", "/data", "--bind", "0.0.0.0:7878"]
+    # 4 GB server (t3.medium): room left for nginx and the OS.
+    mem_limit: ${OXIGRAPH_MEM_LIMIT:-3g}
+    ulimits:
+      fsize: -1
+      nofile: 65536
+    networks:
+      - brainkb-sandbox-network
+    restart: unless-stopped
+
+  oxigraph-nginx:
+    image: nginx:1.21.4
+    container_name: brainkb-oxigraph-nginx-sandbox
+    environment:
+      OXIGRAPH_USER: ${OXIGRAPH_USER:?OXIGRAPH_USER must be set in .env}
+      OXIGRAPH_PASSWORD: ${OXIGRAPH_PASSWORD:?OXIGRAPH_PASSWORD must be set in .env}
+    volumes:
+      # BrainKB's own nginx config, as on the app server before.
+      - ${BACKEND_REPO_PATH:-../../../BrainKB}/oxigraph/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "${GRAPH_PORT:-7878}:7878"
+    networks:
+      - brainkb-sandbox-network
+    depends_on:
+      - oxigraph
+    restart: unless-stopped
+    mem_limit: ${NGINX_MEM_LIMIT:-128m}
+    ulimits:
+      nofile: 65536
+    entrypoint: >
+      sh -c 'echo -n "$$OXIGRAPH_USER:" > /etc/nginx/.htpasswd &&
+      echo "$$OXIGRAPH_PASSWORD" | openssl passwd -stdin -apr1 >> /etc/nginx/.htpasswd &&
+      chmod 644 /etc/nginx/.htpasswd &&
+      /docker-entrypoint.sh nginx -g "daemon off;"'
+
+volumes:
+  oxigraph_tmp:
+    driver: local
+
+networks:
+  brainkb-sandbox-network:
+    external: true
+    name: brainkb-sandbox-network

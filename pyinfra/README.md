@@ -1,8 +1,10 @@
-# PyInfra: set up the sandbox server
+# PyInfra: set up the sandbox servers
 
 `deploy.py` does steps 2–6 of `../sandbox/new-server-setup.md` on the
 OpenTofu-managed sandbox instance in one command: swap, Docker,
 Node/PM2, the three repos, both env files, the backend stack and the UI.
+With a graph server (`enable_graph_server` in tofu), it also sets up
+Oxigraph and its nginx there (see "Graph server").
 OpenTofu builds the server (`../tofu/environments/sandbox/`); PyInfra
 sets up what runs on it.
 
@@ -12,7 +14,10 @@ command deploys new code, and also rebuilds a fresh instance from nothing.
 | File | What it is |
 |---|---|
 | `inventory.py` | Finds the instance from `tofu output` |
-| `deploy.py` | The setup steps |
+| `deploy.py` | Runs `app.py` on the app server and `graph.py` on the graph server |
+| `app.py` | The app server's setup steps |
+| `graph.py` | The graph server's setup steps (see "Graph server") |
+| `deploy_common.py` | Code both use: secrets, checkouts, the backup script |
 | `ssh-via-ssm.sh` | Connects without port 22 (see "How it connects") |
 | `push-secrets.py` | Stores secrets in SSM Parameter Store (see "Secrets") |
 | `fetch-secrets.sh` | One-time copy of the env files already on the server |
@@ -155,10 +160,15 @@ Options (`--data key=value`, repeatable):
 | `brainkb_branch` | `main` | Deploy a BrainKB branch |
 | `ui_branch` | `main` | Deploy a brainkb-ui branch |
 | `build_ui` | `true` | `false` skips the UI rebuild, which takes ~10 minutes |
+| `use_graph_server` | `true` | `false` runs Oxigraph on the app server again (see "Graph server") |
+| `load_backup` | — | Graph server only: `latest` or a file name in `backups/`, loaded into an empty store |
 
 For example:
 
     pyinfra pyinfra/inventory.py pyinfra/deploy.py --data brainkb_branch=my-feature --data build_ui=false
+
+With a graph server, one run deploys both servers. `--limit sandbox`
+deploys only the app server, `--limit graph` only the graph server.
 
 The run ends by checking that the backend services are `RUNNING` (all but
 `ml_service`, which is turned off) and
@@ -187,10 +197,75 @@ is gone hangs whatever touches it (Docker, on 2026-11-09). So:
 longer works as it is. It was a one-time copy (#20); the new setup starts
 with a fresh graph.
 
+## Graph server
+
+The graph database runs on a server of its own (decided 2026-12-15):
+Oxigraph now, QLever on another server later, so the two can be
+compared. `enable_graph_server = true` in `sandbox.tfvars` creates it
+(`tofu/modules/brainkb/graph.tf`):
+
+- a t3.medium with no public hostname, in the app server's network;
+- an EBS volume of its own for the graph, mounted at `/data/oxigraph`
+  (the store is in `/data/oxigraph/store`). Tofu won't delete it
+  (`prevent_destroy`), so replacing the server keeps the data;
+- a security group that opens only port 7878, Oxigraph's nginx, and only
+  to the app server. nginx asks for the backend's
+  `GRAPHDATABASE_USERNAME`/`GRAPHDATABASE_PASSWORD`; Oxigraph itself has
+  no login and isn't published;
+- its own IAM role: SSM, and the nightly backups (they move here from
+  the app server).
+
+The backend reaches it as `oxigraph-nginx`, the name nginx had on the
+app server, through a hosts entry (`sandbox/docker-compose.graph-server.yml`):
+the backend only sends the nginx login when the address contains
+"nginx". On the app server, Oxigraph and its nginx are then off (the
+`local-graph` compose profile), and their old data in
+`/home/ubuntu/oxigraph-db` stays, so going back is a deploy.
+
+**First rollout, in this order:**
+
+1. Take a fresh backup on the app server, which still holds the live
+   graph (writes after it aren't moved):
+
+       sudo /usr/local/bin/brainkb-graph-backup
+
+2. `tofu apply` in `tofu/environments/sandbox`: creates the server, its
+   volume and role, and moves the backup permission from the app server
+   to the graph server.
+3. Set up the graph server and load the backup:
+
+       pyinfra pyinfra/inventory.py pyinfra/deploy.py --limit graph --data load_backup=latest
+
+   It formats the new volume, starts Oxigraph and nginx, loads the
+   newest backup in S3 (about 6 minutes for 23 million records), and
+   installs the nightly backup. `load_backup` only loads into an empty
+   store; it stops otherwise.
+4. Switch the app server:
+
+       pyinfra pyinfra/inventory.py pyinfra/deploy.py --limit sandbox
+
+   It checks first that the graph server answers with the login and has
+   records, and stops without changing anything if not. Then it points
+   the backend at it, removes the local Oxigraph and nginx containers,
+   and removes the app server's backup schedule.
+5. Compare the record count on the graph server (`brainkb-graph-count`
+   there) with the backup's, and click through test.brainkb.org.
+
+**Going back** to Oxigraph on the app server, with its old data:
+
+    pyinfra pyinfra/inventory.py pyinfra/deploy.py --limit sandbox --data use_graph_server=false
+
+The old store in `/home/ubuntu/oxigraph-db` is untouched by the switch.
+It holds the graph as it was at the switch, not writes made on the graph
+server since. The nightly backup doesn't run there in that case (the
+permission is on the graph server's role).
+
 ## Graph backups
 
 When the sandbox has its S3 data bucket (`enable_data_bucket = true`), `/usr/local/bin/brainkb-graph-backup` runs every
-night at 03:17 UTC (`/etc/cron.d/brainkb-graph-backup`). It:
+night at 03:17 UTC (`/etc/cron.d/brainkb-graph-backup`), on the server
+that holds the graph: the graph server when there is one, otherwise the
+app server. It:
 
 - exports the whole store (`GET /store`, gzipped N-Quads), which Oxigraph
   serves from a consistent snapshot without stopping;

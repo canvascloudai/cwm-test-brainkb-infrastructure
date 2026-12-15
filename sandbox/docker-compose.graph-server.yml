@@ -1,0 +1,14 @@
+# Added to docker-compose.yml when the graph database runs on its own
+# server (enable_graph_server in tofu; the deploy sets COMPOSE_FILE and
+# GRAPH_SERVER_IP in .env).
+#
+# The backend reaches the graph server's nginx as "oxigraph-nginx", the
+# name it had when it ran here: the backend sends the nginx login only
+# when the address contains "nginx" (query_service's
+# graph_database_connection_manager.py). GRAPHDATABASE_HOSTNAME is
+# "oxigraph-nginx" and GRAPHDATABASE_PORT the graph server's port.
+
+services:
+  brainkb-unified:
+    extra_hosts:
+      - "oxigraph-nginx:${GRAPH_SERVER_IP:?GRAPH_SERVER_IP must be set in .env}"
