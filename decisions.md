@@ -214,8 +214,20 @@ Decided at or after the 2026-12-11 meeting (Dorota, Tek); details in the
   dependencies (PyTorch, CUDA) are still in the `brainkb-unified` image;
   dropping them is a change in sensein/BrainKB. UI pages that call the ML
   service stop working on the sandbox.
-- **QLever** replaces Oxigraph in the new setup; it's tested on this
-  server first, in its own PR.
+- **Graph databases on their own servers** (changed later on 2026-12-15;
+  this replaces "QLever replaces Oxigraph, tested on this server"). We
+  keep Oxigraph and test QLever next to it, each on its own server, so the
+  two can be compared on the same data and the site can fall back to
+  Oxigraph. The backend's graph address picks which one the site uses.
+  Order:
+  1. This PR: Oxigraph stays on the test server for now.
+  2. A PR that moves Oxigraph to its own server: data copied over,
+     backups to S3 from there, port 7878 reachable only from the app
+     server's security group (Oxigraph has no login of its own).
+  3. A PR that adds a QLever server, with the index built from our data.
+
+  Once Oxigraph moves out, the app server may go back to `t3.medium`
+  (4 GB).
 
 ---
 
