@@ -16,8 +16,8 @@ resource "aws_s3_bucket" "data" {
   bucket = local.data_bucket
 
   # Always protected: OpenTofu requires a literal here, so this can't
-  # be toggled per environment. To deliberately tear down a sandbox
-  # that enabled FSx, flip this to false locally first.
+  # be toggled per environment. To deliberately tear down a sandbox,
+  # flip this to false locally first.
   lifecycle {
     prevent_destroy = true
   }
@@ -207,10 +207,9 @@ resource "aws_fsx_lustre_file_system" "data" {
   # per_unit_storage_throughput applies to PERSISTENT_* only.
   per_unit_storage_throughput = startswith(var.fsx_deployment_type, "PERSISTENT_") ? var.fsx_throughput_per_unit_storage : null
 
-  # Always protected — see aws_s3_bucket.data above.
-  lifecycle {
-    prevent_destroy = true
-  }
+  # Not protected from deletion (2026-12-15): FSx holds no data of its own
+  # any more (the graph is on the server's disk, backups in S3), so setting
+  # enable_fsx = false may delete it. The bucket stays protected.
 
   tags = merge(local.tags, { Name = "${local.name}-fsx" })
 }
@@ -224,8 +223,7 @@ resource "aws_fsx_data_repository_association" "data" {
   count = var.enable_fsx ? 1 : 0
 
   # data_repository_path has no trailing slash: AWS stores it without
-  # one, and any difference forces a replacement (which prevent_destroy
-  # blocks).
+  # one, and any difference forces a replacement.
   file_system_id       = aws_fsx_lustre_file_system.data[0].id
   data_repository_path = "s3://${aws_s3_bucket.data[0].id}"
   file_system_path     = "/"
@@ -241,10 +239,8 @@ resource "aws_fsx_data_repository_association" "data" {
 
   batch_import_meta_data_on_create = true
 
-  # Always protected — see aws_s3_bucket.data above.
-  lifecycle {
-    prevent_destroy = true
-  }
+  # Not protected either — see the file system above. Deleting it leaves the
+  # files in S3 alone.
 
   tags = merge(local.tags, { Name = "${local.name}-fsx-s3" })
 }

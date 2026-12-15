@@ -160,71 +160,33 @@ For example:
 
     pyinfra pyinfra/inventory.py pyinfra/deploy.py --data brainkb_branch=my-feature --data build_ui=false
 
-The run ends by checking that all four backend services are `RUNNING` and
+The run ends by checking that the backend services are `RUNNING` (all but
+`ml_service`, which is turned off) and
 that the UI answers 200 on port 3000. It fails if they don't.
 
-## FSx for Lustre
+## FSx: removed
 
-When the sandbox has FSx (`enable_fsx = true` in
-`tofu/environments/sandbox/sandbox.tfvars`), `inventory.py` picks up its
-DNS and mount names from `tofu output`, and the deploy:
+The sandbox no longer uses FSx (decided 2026-12-14): the graph is on the
+server's own disk (`/home/ubuntu/oxigraph-db`) and the nightly backups go
+straight to S3. Earlier deploys mounted FSx at `/fsx`; the deploy now
+removes that mount and its `/etc/fstab` line. It stops instead if
+`/home/ubuntu/oxigraph-db` holds no Oxigraph store, so a graph still on
+FSx is never cut off.
 
-1. adds AWS's FSx Lustre client apt repository,
-2. installs `lustre-client-modules-$(uname -r)`, the client built for the
-   **running kernel**,
-3. mounts the file system at `/fsx` (with an `/etc/fstab` entry, so it
-   comes back after a reboot).
+**Order matters when turning FSx off.** A Lustre mount whose file system
+is gone hangs whatever touches it (Docker, on 2026-11-09). So:
 
-The nightly graph backups no longer use FSx: they go straight to S3
-(see "Graph backups" below). Whether the sandbox keeps FSx at all is
-still to be decided.
+1. deploy (this removes the mount from the server),
+2. then `tofu apply` with `enable_fsx = false`, which deletes the file
+   system. The S3 bucket and everything in it stay.
 
-Oxigraph's live data is on the server's own disk, at
-`/home/ubuntu/oxigraph-db`, with or without FSx. Nothing in Docker
-depends on `/fsx`, and backups don't either. Earlier
-deploys put the data on `/fsx/oxigraph-db`. The first deploy after the
-change moves it:
+`copy-old-graph.sh` (below) reads its files through `/fsx`, so it no
+longer works as it is. It was a one-time copy (#20); the new setup starts
+with a fresh graph.
 
-1. counts the records (`brainkb-graph-count`, installed by the deploy),
-2. stops Oxigraph and copies the store to `/home/ubuntu/oxigraph-db.partial`,
-3. renames that to `oxigraph-db` only once the copy has finished (a
-   failed copy stops the deploy and switches nothing), and
-4. after compose starts Oxigraph on the local copy, compares the count
-   and fails the deploy if it differs.
+## Graph backups
 
-The FSx copy is left in place. Once the local copy is confirmed, remove
-it from both FSx and S3; the S3 link doesn't export deletes:
-
-    sudo rm -r /fsx/oxigraph-db
-    aws s3 rm --recursive s3://sensein-brainkb-sandbox-data/oxigraph-db/
-
-Its old S3 versions expire after 30 days.
-
-The Lustre client is a kernel module, so its version has to match the
-kernel. The deploy installs:
-
-- `lustre-client-modules-$(uname -r)`, for the kernel running now. If
-  AWS hasn't published a build for it yet, the step stops with a message
-  saying so, before anything is mounted.
-- `lustre-client-modules-<newest kernel in /boot>`, for the kernel the
-  next reboot will use. Ubuntu installs kernel updates on its own, so
-  this can be newer than the running one.
-- `lustre-client-modules-aws`. It follows the newest kernel in AWS's FSx
-  repo, not the kernel Ubuntu installed, so it doesn't cover the case
-  above by itself.
-
-A last check looks at the newest installed kernel and stops if it has no
-Lustre module (AWS hasn't published one yet). If that happens, don't
-reboot; re-run the deploy once AWS has published the module.
-
-A kernel update installed between deploys gets its module only at the
-next deploy. Until then a reboot leaves `/fsx` unmounted, which affects
-neither the site nor the backups.
-
-### Graph backups
-
-When the sandbox has its S3 data bucket (`enable_data_bucket = true`, or
-`enable_fsx = true`), `/usr/local/bin/brainkb-graph-backup` runs every
+When the sandbox has its S3 data bucket (`enable_data_bucket = true`), `/usr/local/bin/brainkb-graph-backup` runs every
 night at 03:17 UTC (`/etc/cron.d/brainkb-graph-backup`). It:
 
 - exports the whole store (`GET /store`, gzipped N-Quads), which Oxigraph
@@ -275,7 +237,7 @@ Backups written to `/fsx/backups/` by earlier deploys reached
 `s3://sensein-brainkb-sandbox-data/backups/` through the FSx link, so
 they are in the same place, and expire under the same rule.
 
-### Copying the old sandbox's graph data
+## Copying the old sandbox's graph data (needed FSx)
 
 The old sandbox (sandbox.brainkb.org, sharing the production host) keeps
 its graph data on that host's disk. `copy-old-graph.sh` copies it into
