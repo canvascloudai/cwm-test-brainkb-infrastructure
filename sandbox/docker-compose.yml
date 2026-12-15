@@ -21,6 +21,11 @@
 #
 # Prerequisites:
 #   docker network create brainkb-sandbox-network   # once per host
+#
+# Memory limits (agreed 2026-12-11): one service can't starve the others,
+# the graph store above all. Sized for the 8 GB test server (t3.large), with
+# room left for the UI (PM2, outside Docker) and the OS. Each one can be
+# raised in .env, e.g. OXIGRAPH_MEM_LIMIT=6g on a 16 GB server.
 
 services:
   postgres:
@@ -42,6 +47,7 @@ services:
       - brainkb-sandbox-network
     restart: unless-stopped
     command: postgres -c max_connections=200 -c shared_buffers=256MB
+    mem_limit: ${POSTGRES_MEM_LIMIT:-768m}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${JWT_POSTGRES_DATABASE_USER:-postgres}"]
       interval: 10s
@@ -53,12 +59,21 @@ services:
       context: ${BACKEND_REPO_PATH:-../../BrainKB}
       dockerfile: Dockerfile.unified
     container_name: brainkb-unified-sandbox
+    # The ML service is not used (decided 2026-12-15). The image still has
+    # it, so supervisord is told not to start it; the other services start
+    # as before (the image's own /app/start.sh).
+    command:
+      - sh
+      - -c
+      - >-
+        sed -i '/^\[program:ml_service\]/,/^\[program:/ s/^autostart=true/autostart=false/'
+        /etc/supervisor/conf.d/supervisord.conf && exec /app/start.sh
+    mem_limit: ${BACKEND_MEM_LIMIT:-2g}
     env_file:
       - .env
     ports:
       - "${API_TOKEN_PORT:-18000}:8000"
       - "${QUERY_SERVICE_PORT:-18010}:8010"
-      - "${ML_SERVICE_PORT:-18007}:8007"
       - "${USERMANAGEMENT_SERVICE_PORT:-18004}:8004"
     volumes:
       - backend_logs_sandbox:/var/log/supervisor
@@ -86,6 +101,7 @@ services:
     environment:
       - TMPDIR=/tmp
     command: ["serve", "--location", "/data", "--bind", "0.0.0.0:7878"]
+    mem_limit: ${OXIGRAPH_MEM_LIMIT:-3g}
     ulimits:
       fsize: -1
       nofile: 65536
@@ -110,6 +126,7 @@ services:
     depends_on:
       - oxigraph
     restart: unless-stopped
+    mem_limit: ${NGINX_MEM_LIMIT:-128m}
     ulimits:
       nofile: 65536
     entrypoint: >
@@ -125,6 +142,7 @@ services:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@brainkb.org}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin}
       PGADMIN_SERVER_NAME: ${PGADMIN_SERVER_NAME:-BrainKB PostgreSQL (sandbox)}
+    mem_limit: ${PGADMIN_MEM_LIMIT:-512m}
     ports:
       - "${PGADMIN_PORT:-15051}:80"
     volumes:

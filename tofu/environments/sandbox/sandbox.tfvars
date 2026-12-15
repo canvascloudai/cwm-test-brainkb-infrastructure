@@ -15,9 +15,12 @@ subnet_ids = [
   "subnet-01126225d35c86c11", # us-east-2c
 ]
 
-# Small: sandbox does not need to match prod's c5.4xlarge. See
-# discovery.md §Cost signal.
-instance_type = "t3.medium"
+# 8 GB (2026-12-15): 4 GB (t3.medium) was too small to judge query speed
+# before production. Changing the type is in place: tofu stops the
+# instance, changes it and starts it again (a few minutes down, same disk).
+# For 16 GB, e.g. "r6i.large", and raise the memory limits in
+# sandbox/docker-compose.yml.
+instance_type = "t3.large"
 
 # Reuses the existing EC2 key pair in the account (name is a leftover
 # from another project per discovery.md; not blocking).
@@ -51,12 +54,7 @@ alb_targets = [
     port              = 8004
     health_check_path = "/"
   },
-  {
-    name              = "mlservice"
-    hostname          = "mlservice.test.brainkb.org"
-    port              = 8007
-    health_check_path = "/"
-  },
+  # (mlservice.test.brainkb.org was removed with the ML service, 2026-12-15.)
   # query_service: the co-tenant sandbox (and production) reach it
   # directly on the host's IP and port. Here it goes behind the ALB like
   # the others (decisions.md §7's lean). Keep it last: listener-rule
@@ -82,10 +80,12 @@ create_app_dns_records = true
 # NEVER set true in production — import existing records instead.
 dns_allow_overwrite = false
 
-# FSx for Lustre + its own S3 bucket, like production (team decision,
-# 2026-11-04: the test sandbox should match production's storage).
-# Its own file system and bucket, not production's. PERSISTENT_2,
-# 1.2 TB, 125 MB/s/TiB: about $175/month. pyinfra/deploy.py mounts it
-# at /fsx and writes nightly graph backups to /fsx/backups (the live
-# Oxigraph data stays on the instance's disk).
-enable_fsx = true
+# No FSx (decided 2026-12-14): it held only the nightly backups, which now
+# go straight to S3, for about $175/month. Turning it off deletes the file
+# system; run the deploy first, so the /fsx mount is gone from the server
+# (see pyinfra/README.md). The S3 bucket stays.
+enable_fsx = false
+
+# The S3 bucket for nightly graph backups, independent of FSx (2026-12-11:
+# backups go straight to S3).
+enable_data_bucket = true
