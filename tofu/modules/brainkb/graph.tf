@@ -12,7 +12,7 @@ resource "aws_security_group" "graph" {
   count = var.enable_graph_server ? 1 : 0
 
   name        = local.graph_name
-  description = "BrainKB ${var.environment} graph database server. Ingress: Oxigraph's nginx from the app server only."
+  description = "BrainKB ${var.environment} graph database server. Ingress: the Oxigraph nginx from the app server only."
   vpc_id      = var.vpc_id
 
   tags = merge(local.tags, { Name = local.graph_name })
@@ -26,7 +26,7 @@ resource "aws_vpc_security_group_ingress_rule" "graph_from_app" {
   ip_protocol                  = "tcp"
   from_port                    = var.graph_port
   to_port                      = var.graph_port
-  description                  = "Oxigraph's nginx from the app server"
+  description                  = "The Oxigraph nginx, from the app server"
   tags                         = local.tags
 }
 
