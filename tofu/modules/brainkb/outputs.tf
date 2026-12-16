@@ -64,8 +64,8 @@ output "fsx_mount_name" {
 }
 
 output "data_bucket_name" {
-  description = "S3 data-bucket name backing FSx — null when enable_fsx is false."
-  value       = var.enable_fsx ? aws_s3_bucket.data[0].id : null
+  description = "S3 data-bucket name (nightly graph backups; also linked to FSx when enable_fsx) — null when neither enable_data_bucket nor enable_fsx is set."
+  value       = local.data_bucket_enabled ? aws_s3_bucket.data[0].id : null
 }
 
 # Structured output for the OpenTofu → PyInfra contract. The adapter
@@ -87,5 +87,7 @@ output "pyinfra" {
 
     fsx_dns_name   = var.enable_fsx ? aws_fsx_lustre_file_system.data[0].dns_name : null
     fsx_mount_name = var.enable_fsx ? aws_fsx_lustre_file_system.data[0].mount_name : null
+
+    data_bucket_name = local.data_bucket_enabled ? aws_s3_bucket.data[0].id : null
   }
 }

@@ -45,6 +45,14 @@ needs.
   2026-11-09 showed the risk of the live DB on FSx: while `/fsx` failed
   to mount, Docker hung and the instance had to be rebooted from AWS.
   Wider rules for FSx and backups are in #24.
+- **2026-12-11 (Dorota, Tek):** the nightly backups go straight to S3
+  (`enable_data_bucket`; the bucket no longer depends on FSx), not through
+  FSx. Whether FSx stays at all is open (it was Satra's suggestion; to be
+  checked with him).
+- **2026-12-14:** no FSx on the sandbox. It only held backups, which now go
+  to S3, for about $175/month. `enable_fsx = false`; the deploy removes the
+  `/fsx` mount first. FSx may come back later for a specific job (several
+  servers processing large raw data), not for the database or backups.
 
 ---
 
@@ -186,6 +194,40 @@ role allows, and sessions are logged by AWS. See
 with an OIDC role instead of a person's login. Production still has port
 22 open and no instance role; it moves over when it gets the same
 treatment.
+
+---
+
+## Test server changes (2026-12-15)
+
+Decided at or after the 2026-12-11 meeting (Dorota, Tek); details in the
+"BrainKB plans and links" doc, "resources" tab.
+
+- **Size:** `t3.large` (8 GB) instead of `t3.medium` (4 GB): 4 GB is too
+  small to judge query speed before production. 16 GB (`r6i.large`) is
+  one line in `sandbox.tfvars` if 8 GB turns out short.
+- **Docker memory limits** per container (`mem_limit` in
+  `sandbox/docker-compose.yml`, each overridable in `.env`), so one
+  service can't starve the others.
+- **ML service removed.** The sandbox doesn't start `ml_service`
+  (supervisord `autostart=false`), and `mlservice.test.brainkb.org` is
+  gone from the ALB, the certificate and DNS. The code and its
+  dependencies (PyTorch, CUDA) are still in the `brainkb-unified` image;
+  dropping them is a change in sensein/BrainKB. UI pages that call the ML
+  service stop working on the sandbox.
+- **Graph databases on their own servers** (changed later on 2026-12-15;
+  this replaces "QLever replaces Oxigraph, tested on this server"). We
+  keep Oxigraph and test QLever next to it, each on its own server, so the
+  two can be compared on the same data and the site can fall back to
+  Oxigraph. The backend's graph address picks which one the site uses.
+  Order:
+  1. This PR: Oxigraph stays on the test server for now.
+  2. A PR that moves Oxigraph to its own server: data copied over,
+     backups to S3 from there, port 7878 reachable only from the app
+     server's security group (Oxigraph has no login of its own).
+  3. A PR that adds a QLever server, with the index built from our data.
+
+  Once Oxigraph moves out, the app server may go back to `t3.medium`
+  (4 GB).
 
 ---
 
