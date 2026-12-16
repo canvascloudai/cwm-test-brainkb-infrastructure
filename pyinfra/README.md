@@ -204,7 +204,8 @@ Oxigraph now, QLever on another server later, so the two can be
 compared. `enable_graph_server = true` in `sandbox.tfvars` creates it
 (`tofu/modules/brainkb/graph.tf`):
 
-- a t3.medium with no public hostname, in the app server's network;
+- a server with no public hostname, in the app server's network
+  (`graph_instance_type`; r8g.large, 16 GB, since 2026-12-16);
 - an EBS volume of its own for the graph, mounted at `/data/oxigraph`
   (the store is in `/data/oxigraph/store`). Tofu won't delete it
   (`prevent_destroy`), so replacing the server keeps the data;
@@ -259,6 +260,31 @@ The old store in `/home/ubuntu/oxigraph-db` is untouched by the switch.
 It holds the graph as it was at the switch, not writes made on the graph
 server since. The nightly backup doesn't run there in that case (the
 permission is on the graph server's role).
+
+**Changing its size** (`graph_instance_type`, `graph_data_volume_size_gb`
+in `sandbox.tfvars`):
+
+- A bigger data volume is an in-place change. AWS allows one change per
+  volume every 6 hours, and no shrinking. The next deploy
+  (`--limit graph`) grows the filesystem while it's mounted.
+- Another type of the same kind (Graviton to Graviton, Intel to Intel)
+  is also in place: tofu stops the server, changes it and starts it
+  again (a few minutes down). Then deploy `--limit graph`, which sets
+  Oxigraph's memory limit to the server's memory less 3 GB.
+- Between Intel and Graviton (`t3.medium` to `r8g.large`, say), tofu
+  replaces the server: a new one with the Ubuntu image for its
+  architecture, and the same data volume attached. The new server has a
+  new private IP, so:
+
+  1. Take a backup first, on the graph server:
+     `sudo /usr/local/bin/brainkb-graph-backup`.
+  2. `tofu apply`; the plan shows the graph server replaced and the
+     data volume unchanged (stop if it shows the volume replaced).
+  3. `pyinfra pyinfra/inventory.py pyinfra/deploy.py --limit graph`
+     (no `load_backup`: the store is already on the volume). Check that
+     the record count it prints matches the one before.
+  4. `pyinfra pyinfra/inventory.py pyinfra/deploy.py --limit sandbox`,
+     to point the backend at the new IP.
 
 ## Graph backups
 

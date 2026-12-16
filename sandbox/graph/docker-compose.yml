@@ -24,7 +24,7 @@ services:
     environment:
       - TMPDIR=/tmp
     command: ["serve", "--location", "/data", "--bind", "0.0.0.0:7878"]
-    # 4 GB server (t3.medium): room left for nginx and the OS.
+    # Set by pyinfra/graph.py from the server's memory (all but 3 GB).
     mem_limit: ${OXIGRAPH_MEM_LIMIT:-3g}
     ulimits:
       fsize: -1

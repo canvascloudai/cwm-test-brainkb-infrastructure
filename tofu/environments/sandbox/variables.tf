@@ -81,3 +81,9 @@ variable "graph_instance_type" {
   type        = string
   default     = "t3.medium"
 }
+
+variable "graph_data_volume_size_gb" {
+  description = "EBS volume for the graph store in GB — see the brainkb module's graph_data_volume_size_gb."
+  type        = number
+  default     = 30
+}

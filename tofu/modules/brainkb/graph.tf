@@ -6,6 +6,48 @@
 
 locals {
   graph_name = "${local.name}-graph"
+  # arm64 for Graviton types (r8g, ...), x86_64 otherwise.
+  graph_arch   = var.enable_graph_server ? (contains(data.aws_ec2_instance_type.graph[0].supported_architectures, "arm64") ? "arm64" : "x86_64") : null
+  graph_ami_id = var.enable_graph_server ? coalesce(var.graph_ami_id, data.aws_ami.ubuntu_graph[0].id) : null
+}
+
+data "aws_ec2_instance_type" "graph" {
+  count         = var.enable_graph_server ? 1 : 0
+  instance_type = var.graph_instance_type
+}
+
+# The same Ubuntu release as the app server (main.tf), in the graph
+# server's architecture.
+data "aws_ami" "ubuntu_graph" {
+  count       = var.enable_graph_server ? 1 : 0
+  most_recent = true
+  owners      = ["099720109477"] # Canonical
+
+  filter {
+    name   = "name"
+    values = ["ubuntu/images/hvm-ssd*/ubuntu-jammy-22.04-${local.graph_arch == "arm64" ? "arm64" : "amd64"}-server-*"]
+  }
+
+  filter {
+    name   = "virtualization-type"
+    values = ["hvm"]
+  }
+}
+
+# The server and its data volume share this subnet's zone. Taking the zone
+# from the subnet, not from the instance, keeps a replaced instance from
+# looking like a reason to replace the volume (which prevent_destroy forbids).
+data "aws_subnet" "graph" {
+  count = var.enable_graph_server ? 1 : 0
+  id    = var.subnet_ids[0]
+}
+
+# AWS can't move an instance between Intel and Graviton in place, and the
+# image is in ignore_changes below, so a change of architecture replaces the
+# server through this. The data volume stays and is attached to the new one.
+resource "terraform_data" "graph_arch" {
+  count = var.enable_graph_server ? 1 : 0
+  input = local.graph_arch
 }
 
 resource "aws_security_group" "graph" {
@@ -73,7 +115,7 @@ resource "aws_iam_instance_profile" "graph" {
 resource "aws_instance" "graph" {
   count = var.enable_graph_server ? 1 : 0
 
-  ami                    = local.ami_id
+  ami                    = local.graph_ami_id
   instance_type          = var.graph_instance_type
   subnet_id              = var.subnet_ids[0]
   vpc_security_group_ids = [aws_security_group.graph[0].id]
@@ -96,7 +138,8 @@ resource "aws_instance" "graph" {
 
   lifecycle {
     # As for the app server (compute.tf): keep the image it was launched with.
-    ignore_changes = [ami]
+    ignore_changes       = [ami]
+    replace_triggered_by = [terraform_data.graph_arch]
   }
 }
 
@@ -106,7 +149,7 @@ resource "aws_instance" "graph" {
 resource "aws_ebs_volume" "graph_data" {
   count = var.enable_graph_server ? 1 : 0
 
-  availability_zone = aws_instance.graph[0].availability_zone
+  availability_zone = data.aws_subnet.graph[0].availability_zone
   type              = "gp3"
   size              = var.graph_data_volume_size_gb
   encrypted         = true

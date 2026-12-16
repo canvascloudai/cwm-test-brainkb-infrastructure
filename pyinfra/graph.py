@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from pyinfra import host
+from pyinfra.facts.hardware import Memory
 from pyinfra.operations import files, server
 
 sys.path.insert(0, str(Path(host.data.repo_root) / "pyinfra"))
@@ -40,6 +41,10 @@ DEVICE = f"/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_{VOLUME_ID.replace('-
 
 COMPOSE_DIR = f"{INFRA_DIR}/sandbox/graph"
 
+# Oxigraph gets the server's memory less 3 GB for the OS, nginx and the page
+# cache's minimum (at least 3 GB): 12g on a 16 GB server, 3g on 4 GB.
+OXIGRAPH_MEM_LIMIT = f"{max(3, int(host.get_fact(Memory) / 1024) - 3)}g"
+
 graph_user, graph_password = graph_credentials()
 graph_env = "\n".join([
     "# Written by pyinfra/graph.py.",
@@ -48,6 +53,7 @@ graph_env = "\n".join([
     f"OXIGRAPH_USER={graph_user}",
     f"OXIGRAPH_PASSWORD={graph_password}",
     f"BACKEND_REPO_PATH={BACKEND_DIR}",
+    f"OXIGRAPH_MEM_LIMIT={OXIGRAPH_MEM_LIMIT}",
 ]) + "\n"
 
 
@@ -70,6 +76,9 @@ server.shell(
         f"uuid=$(blkid -s UUID -o value {DEVICE}); "
         f"grep -q \"UUID=$uuid \" /etc/fstab || echo \"UUID=$uuid {MOUNT_POINT} ext4 defaults,nofail 0 2\" >> /etc/fstab",
         f"findmnt -n {MOUNT_POINT} >/dev/null || mount {MOUNT_POINT}",
+        # After graph_data_volume_size_gb grows: ext4 grows while mounted,
+        # and this does nothing when the filesystem already fills the volume.
+        f"resize2fs {DEVICE}",
         f"mkdir -p {STORE_DIR}",
     ],
     _sudo=True,
@@ -123,7 +132,7 @@ if LOAD_BACKUP:
             "f=/var/tmp/graph-load.nq.gz; "
             f"aws s3 cp --only-show-errors s3://{DATA_BUCKET}/{BACKUP_PREFIX}/$name $f; "
             f"img=$(cd {COMPOSE_DIR} && docker compose config --images | grep oxigraph/oxigraph); "
-            f"zcat $f | docker run --rm -i --memory 3g -v {STORE_DIR}:/data $img "
+            f"zcat $f | docker run --rm -i --memory {OXIGRAPH_MEM_LIMIT} -v {STORE_DIR}:/data $img "
             "load --location /data --format nq --non-atomic; "
             'rm -f $f; echo "Loaded $name"'
         ],
