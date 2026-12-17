@@ -39,6 +39,6 @@ output "fsx_dns_name" {
 }
 
 output "data_bucket_name" {
-  description = "S3 data-bucket name backing FSx — null when enable_fsx=false."
+  description = "S3 data-bucket name (nightly graph backups) — null when the bucket isn't enabled."
   value       = module.brainkb.data_bucket_name
 }
