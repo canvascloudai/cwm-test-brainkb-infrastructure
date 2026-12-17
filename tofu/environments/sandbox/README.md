@@ -39,7 +39,7 @@ and its three public subnets in us-east-2 (see `discovery.md`).
 - `brainkb-sandbox-alb` — public Application Load Balancer, spans all
   three subnets (multi-AZ resilient by default).
 - One target group per service (`brainkb-sandbox-ui`,
-  `brainkb-sandbox-usermgmt`, `brainkb-sandbox-mlservice`), each with
+  `brainkb-sandbox-usermgmt`, `brainkb-sandbox-queryservice`), each with
   a `GET /` health check (matcher 200-299).
 - HTTPS :443 listener with TLS 1.3 and a fixed-404 default action —
   unmatched hostnames don't accidentally route somewhere.
@@ -48,11 +48,12 @@ and its three public subnets in us-east-2 (see `discovery.md`).
 
 **TLS + DNS**
 
-- ACM certificate covering all four sandbox hostnames, DNS-validated
+- ACM certificate covering all three sandbox hostnames, DNS-validated
   through Route 53 automatically.
 - **Its own hostnames** (team decision, 2026-11-02):
-  `test.brainkb.org`, `usermanagement.test.brainkb.org`,
-  `mlservice.test.brainkb.org` and `queryservice.test.brainkb.org`
+  `test.brainkb.org`, `usermanagement.test.brainkb.org` and
+  `queryservice.test.brainkb.org` (`mlservice.test.brainkb.org` was
+  removed with the ML service, 2026-12-15)
   (query_service sits behind the ALB here, unlike production and the
   co-tenant sandbox, which reach it on the host's IP and port). The existing `sandbox.brainkb.org`
   names stay on the manually-built `sandbox-alb` and are never touched
@@ -72,34 +73,22 @@ and its three public subnets in us-east-2 (see `discovery.md`).
   provider). That's set when the services are deployed, not here: see
   `sandbox/new-server-setup.md` for installing the apps on this server.
 
-**Storage — FSx for Lustre + S3, like production**
+**Storage — an S3 bucket, no FSx**
 
-`enable_fsx = true` in `sandbox.tfvars` (team decision, 2026-11-04, so
-the test sandbox matches production's storage). It's the sandbox's own
-file system and bucket, separate from production's. It provisions:
+`enable_fsx = false` in `sandbox.tfvars` (decided 2026-12-14; until then
+the sandbox had its own FSx for Lustre, like production). The graph lives
+on the instance's own disk; `enable_data_bucket = true` keeps:
 
 - S3 bucket `sensein-brainkb-sandbox-data` (versioned, encrypted,
-  private).
-- FSx for Lustre, `PERSISTENT_2`, 1.2 TB, 125 MB/s/TiB, LZ4
-  compression, in the same subnet as the EC2.
-- The FSx ↔ S3 data-repository association: imports/exports on
-  NEW+CHANGED events only, not DELETED, so deleting a file on one side
-  doesn't delete it on the other. It needs `PERSISTENT_2`; `SCRATCH_2`
-  doesn't support it.
-- A lifecycle rule on the bucket: old versions of a file are deleted
-  after 30 days, and unfinished uploads after 7. Versioning, not the
-  missing DELETED event, is what protects against a bad write such as a
-  wrong SPARQL DELETE: S3 keeps the earlier versions for those 30 days.
-- FSx security group: Lustre ports (988, 1018-1023) between the file
-  servers and with the app host, in both directions. The app SG gets
-  the matching inbound rules from FSx.
-- The bucket, file system and association all carry
-  `prevent_destroy = true`.
+  private, `prevent_destroy = true`), where `pyinfra/deploy.py` uploads
+  a nightly export of the graph store under `backups/`.
+- Lifecycle rules: backups deleted after 30 days, old versions of any
+  file after 30 days, unfinished uploads after 7.
 
-Cost: about $175/month for the file system, plus S3 storage.
-`pyinfra/deploy.py` installs the Lustre client, mounts the file system
-at `/fsx`, and writes a nightly export of the graph store to
-`/fsx/backups/`. Oxigraph's live data stays on the instance's own disk.
+The module can still build FSx (`enable_fsx = true`), for a later job
+that needs it. Its file system and S3 link are no longer protected from
+deletion. Turning it off: deploy first, so the `/fsx` mount is gone from
+the server, then apply (see `pyinfra/README.md`, "FSx: removed").
 
 **Not yet in this environment** (own PRs, in order):
 

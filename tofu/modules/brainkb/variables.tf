@@ -114,6 +114,23 @@ variable "enable_fsx" {
   default     = false
 }
 
+variable "enable_data_bucket" {
+  description = "If true, create the S3 data bucket (nightly graph backups go there) even without FSx. The bucket is also created whenever enable_fsx is true."
+  type        = bool
+  default     = false
+}
+
+variable "backup_retention_days" {
+  description = "Days the nightly graph backups (objects under backups/ in the data bucket) are kept before S3 deletes them."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.backup_retention_days >= 1
+    error_message = "backup_retention_days must be at least 1."
+  }
+}
+
 variable "fsx_storage_capacity_gb" {
   description = "FSx for Lustre storage capacity in GB. AWS minimums: SCRATCH_2 and PERSISTENT_2 both start at 1200."
   type        = number

@@ -58,6 +58,12 @@ variable "dns_allow_overwrite" {
   default     = false
 }
 
+variable "enable_data_bucket" {
+  description = "If true, create the S3 data bucket for nightly graph backups, with or without FSx."
+  type        = bool
+  default     = false
+}
+
 variable "enable_fsx" {
   description = "If true, sandbox provisions FSx for Lustre + a linked S3 bucket. Defaults to false — sandbox uses a Docker named volume per bootstrap.md."
   type        = bool
